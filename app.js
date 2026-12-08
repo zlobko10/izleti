@@ -2,12 +2,13 @@
 'use strict';
 
 const LIST_GORE = 'Gore in hribi';
-const VRSTNI_RED = ['Gore in hribi', 'Kolesarjenje', 'Pohodi', 'Izleti', 'Deževni dnevi', 'Ostalo', 'Ferate', 'Potovanja'];
-const IKONE = { 'Gore in hribi': '⛰️', 'Kolesarjenje': '🚴', 'Pohodi': '🥾', 'Izleti': '🚗', 'Deževni dnevi': '☔', 'Ostalo': '🎡', 'Ferate': '🧗', 'Potovanja': '✈️' };
+const LIST_POHODI = 'Pohodi in daljinske poti';
+const VRSTNI_RED = ['Gore in hribi', 'Kolesarjenje', LIST_POHODI, 'Pohodi', 'Izleti', 'Deževni dnevi', 'Ostalo', 'Ferate', 'Potovanja'];
+const IKONE = { 'Gore in hribi': '⛰️', 'Kolesarjenje': '🚴', [LIST_POHODI]: '🥾', 'Pohodi': '🥾', 'Izleti': '🚗', 'Deževni dnevi': '☔', 'Ostalo': '🎡', 'Ferate': '🧗', 'Potovanja': '✈️' };
 const IZVORI = { A: 'Ajdovščina', M: 'Most na Soči' };
 const POTI_LISTI = {
   'Poti': { nadrejeni: 'Gore in hribi', kljuc: 'ID vrha', obiskano: 'Prehojena' },
-  'Kolesarske poti': { nadrejeni: 'Kolesarjenje', kljuc: 'Cilj', obiskano: 'Prevožena' },
+  'Kolesarske poti': { nadrejeni: 'Kolesarjenje', kljuc: 'ID izleta', ime: 'Cilj', obiskano: 'Prevožena' },
 };
 const BARVE_POTI = ['#d62f2f', '#1f6fd1', '#2e9e5b', '#e67e22', '#8e44ad', '#17a2b8', '#c0392b', '#6d4c41'];
 
@@ -22,8 +23,8 @@ const S = {
   vikend: { vir: 'seznam', f: privzetiFiltri(LIST_GORE), zadnji: [] },
 };
 
-function privzetiFiltri(tip) {
-  return { tip, q: '', status: 'ne-oba', seznam: '', voznja: '', kat: '', vrsta: '', podvrsta: '', gorovje: '', vmin: '', vmax: '',
+function privzetiFiltri(tipi) {
+  return { tipi: Array.isArray(tipi) ? [...tipi] : tipi ? [tipi] : [], q: '', status: 'ne-oba', seznam: '', voznja: '', kat: '', vrsta: '', podvrsta: '', gorovje: '', vmin: '', vmax: '',
     hoja: '', vzpon: '', zaht: '', spp: '', dolzina: '', kolo: '', razvrsti: 'voznja' };
 }
 
@@ -128,11 +129,12 @@ function pripravi() {
   S.tipi = tipi;
   // poti
   const poMap = new Map(items.map(i => [i.tip + '|' + i.kljuc, i]));
+  const poImenu = new Map(items.map(i => [i.tip + '|' + norm(i.ime), i]));
   S.poti = [];
   Object.entries(POTI_LISTI).forEach(([list, cfg]) => {
     (S.listi[list]?.vrstice || []).forEach(o => {
       const kl = String(o[cfg.kljuc] ?? '');
-      const st = poMap.get(cfg.nadrejeni + '|' + kl);
+      const st = (kl && poMap.get(cfg.nadrejeni + '|' + kl)) || (cfg.ime && o[cfg.ime] ? poImenu.get(cfg.nadrejeni + '|' + norm(o[cfg.ime])) : null);
       const ko = koord(o['Koordinate izhodišča']);
       const p = {
         list, o, st,
@@ -186,10 +188,22 @@ function odprtNaSeznamu(it, kdo) {
 }
 
 // ---------------- filtriranje ----------------
+/** Izbrane kategorije (prazno = vse). Podpira tudi stare shranjene filtre s f.tip. */
+function izbraneKat(f) {
+  if (!f.tipi) { f.tipi = f.tip && f.tip !== 'Vse' ? [f.tip] : []; delete f.tip; }
+  const vse = S.tipi || [];
+  f.tipi = f.tipi.filter(t => vse.includes(t));
+  return f.tipi.length ? f.tipi : vse;
+}
+const enaKat = f => { const k = izbraneKat(f); return k.length === 1 ? k[0] : null; };
+const GORSKI_FILTRI = ['kat', 'gorovje', 'vmin', 'vmax', 'spp'];
 function filtriraj(f, nabor) {
   const q = norm(f.q);
+  const kat = new Set(izbraneKat(f));
+  const gorskiFilter = GORSKI_FILTRI.some(k => f[k]);
   let out = nabor.filter(it => {
-    if (f.tip && f.tip !== 'Vse' && it.tip !== f.tip) return false;
+    if (!kat.has(it.tip)) return false;
+    if (gorskiFilter && !it.gora) return false;
     if (q && !norm(it.ime + ' ' + it.gorovje + ' ' + it.opomba + (it.jePot ? ' ' + it.pot.izhodisce : '')).includes(q)) return false;
     switch (f.status) {
       case 'ne-oba': if (it.D && it.S) return false; break;
@@ -204,12 +218,12 @@ function filtriraj(f, nabor) {
     if (f.seznam && f.seznam !== 'any' && it.seznam !== f.seznam) return false;
     const v = voznja(it);
     if (f.voznja && (v === null || v > +f.voznja)) return false;
-    if (it.gora || f.tip === LIST_GORE) {
+    if (f.zaht && zahtStopnja(it.zaht) !== f.zaht) return false;
+    if (it.gora) {
       if (f.kat && it.kat !== f.kat) return false;
       if (f.gorovje && it.gorovje !== f.gorovje) return false;
       if (f.vmin && (it.visina === null || it.visina < +f.vmin)) return false;
       if (f.vmax && (it.visina === null || it.visina > +f.vmax)) return false;
-      if (f.zaht && zahtStopnja(it.zaht) !== f.zaht) return false;
       if (f.spp === 'SPP' && it.spp !== 'SPP') return false;
       if (f.spp === 'RSPP' && it.spp !== 'RSPP') return false;
       if (f.spp === 'oba' && !it.spp) return false;
@@ -242,8 +256,11 @@ function filtriHtml(f, id) {
   const gorovja = [...new Set(S.items.filter(i => i.gora && i.gorovje).map(i => i.gorovje))].sort((a, b) => a.localeCompare(b, 'sl'));
   const opt = (arr, val) => arr.map(([v, t]) => `<option value="${esc(v)}"${String(val) === String(v) ? ' selected' : ''}>${esc(t)}</option>`).join('');
   const ure = [['', 'brez omejitve'], ...[30, 60, 90, 120, 150, 180, 240, 300, 360, 480].map(m => [m, 'do ' + ura(m) + ' h'])];
-  const gora = f.tip === LIST_GORE, kolo = f.tip === 'Kolesarjenje', pohod = f.tip === 'Pohodi';
-  let h = `<div class="zavihki" data-f="${id}">${tipi.map(t => `<button class="zav${f.tip === t ? ' akt' : ''}" data-tip="${esc(t)}">${IKONE[t] || '•'} ${esc(t)}</button>`).join('')}</div>
+  const izbr = izbraneKat(f), vse = !f.tipi.length;
+  const gora = izbr.includes(LIST_GORE), kolo = izbr.includes('Kolesarjenje'),
+    pohod = izbr.some(t => t === LIST_POHODI || t === 'Pohodi' || t === 'Ferate');
+  let h = `<div class="zavihki ovij" data-f="${id}"><button class="zav${vse ? ' akt' : ''}" data-tip="">🌐 Vse</button>${tipi.map(t => { const a = !vse && f.tipi.includes(t); return `<button class="zav${a ? ' akt' : ''}" data-tip="${esc(t)}">${a && f.tipi.length > 1 ? '✓ ' : ''}${IKONE[t] || '•'} ${esc(t)}</button>`; }).join('')}</div>
+  <div class="namig-kat">${vse ? 'Iščeš po vseh kategorijah.' : f.tipi.length > 1 ? 'Izbranih kategorij: ' + f.tipi.length + ' – pritisni še enkrat, da kategorijo odznačiš.' : 'Pritisni še katero kategorijo, da iščeš po več hkrati.'}</div>
   <details class="filtri"${S['odprti_' + id] ? ' open' : ''} data-f="${id}"><summary>Filtri</summary><div class="fmreza">
    <label class="cela">Iskanje<input data-k="q" value="${esc(f.q)}" placeholder="ime, gorovje, opomba"></label>
    <label>Obiskano<select data-k="status">${opt([['', 'vse'], ['ne-oba', 'še nisva bila oba'], ['nobeden', 'ni bil nihče'], ['ne-D', 'Danjel še ni bil'], ['ne-S', 'Svetlana še ni bila'], ['bil-D', 'Danjel je že bil'], ['bil-S', 'Svetlana je že bila'], ['bil-oba', 'sva bila že oba']], f.status)}</select></label>
@@ -254,11 +271,12 @@ function filtriHtml(f, id) {
    <label class="cela">Gorovje<select data-k="gorovje">${opt([['', 'vsa'], ...gorovja.map(g => [g, g])], f.gorovje)}</select></label>
    <label>Višina od (m)<input data-k="vmin" type="number" inputmode="numeric" value="${esc(f.vmin)}"></label>
    <label>Višina do (m)<input data-k="vmax" type="number" inputmode="numeric" value="${esc(f.vmax)}"></label>
-   <label>Zahtevnost<select data-k="zaht">${opt([['', 'vse'], ['lahka', 'lahka'], ['zaht', 'zahtevna'], ['zelo', 'zelo zahtevna']], f.zaht)}</select></label>
    <label>SPP / RSPP<select data-k="spp">${opt([['', 'vse'], ['oba', 'SPP ali RSPP'], ['SPP', 'samo SPP'], ['RSPP', 'samo RSPP']], f.spp)}</select></label>`;
-  const vrste = [...new Set(S.items.filter(i => i.tip === f.tip && i.vrsta).map(i => i.vrsta))].sort((a, b) => a.localeCompare(b, 'sl'));
-  if (!gora && vrste.length) {
-    const pv = [...new Set(S.items.filter(i => i.tip === f.tip && i.podvrsta && (!f.vrsta || i.vrsta === f.vrsta)).map(i => i.podvrsta))].sort((a, b) => a.localeCompare(b, 'sl'));
+  if (gora || pohod) h += `<label>Zahtevnost<select data-k="zaht">${opt([['', 'vse'], ['lahka', 'lahka'], ['zaht', 'zahtevna'], ['zelo', 'zelo zahtevna']], f.zaht)}</select></label>`;
+  const vKat = i => izbr.includes(i.tip) && !i.gora;
+  const vrste = [...new Set(S.items.filter(i => vKat(i) && i.vrsta).map(i => i.vrsta))].sort((a, b) => a.localeCompare(b, 'sl'));
+  if (vrste.length) {
+    const pv = [...new Set(S.items.filter(i => vKat(i) && i.podvrsta && (!f.vrsta || i.vrsta === f.vrsta)).map(i => i.podvrsta))].sort((a, b) => a.localeCompare(b, 'sl'));
     h += `<label>Vrsta<select data-k="vrsta">${opt([['', 'vse'], ...vrste.map(x => [x, x])], f.vrsta)}</select></label>
    <label>Podvrsta<select data-k="podvrsta">${opt([['', 'vse'], ...pv.map(x => [x, x])], f.podvrsta)}</select></label>`;
   }
@@ -274,8 +292,14 @@ function filtriHtml(f, id) {
 }
 function poveziFiltre(root, f, id, ob) {
   root.querySelectorAll(`.zavihki[data-f="${id}"] .zav`).forEach(b => b.onclick = () => {
-    const nov = privzetiFiltri(b.dataset.tip);
-    ['status', 'seznam', 'voznja'].forEach(k => nov[k] = f[k]);
+    const t = b.dataset.tip;
+    let tipi = f.tipi.slice();
+    if (!t) tipi = [];
+    else if (tipi.includes(t)) tipi = tipi.filter(x => x !== t);
+    else tipi.push(t);
+    const nov = privzetiFiltri(tipi);
+    // splošni filtri ostanejo, posebni (gorovje, vrsta …) se ponastavijo
+    ['q', 'status', 'seznam', 'voznja', 'razvrsti', 'hoja', 'vzpon', 'dolzina', 'kolo', 'zaht'].forEach(k => nov[k] = f[k]);
     Object.keys(f).forEach(k => delete f[k]); Object.assign(f, nov); ob();
   });
   const det = root.querySelector(`details.filtri[data-f="${id}"]`);
@@ -285,13 +309,14 @@ function poveziFiltre(root, f, id, ob) {
     el.addEventListener(ev, () => { f[el.dataset.k] = el.value; if (el.dataset.k === 'vrsta') f.podvrsta = ''; clearTimeout(poveziFiltre.t); poveziFiltre.t = setTimeout(() => ob(el.dataset.k === 'vrsta' ? undefined : true), el.tagName === 'INPUT' ? 350 : 0); });
   });
   const p = root.querySelector(`[data-ponastavi="${id}"]`);
-  if (p) p.onclick = () => { const t = f.tip; Object.keys(f).forEach(k => delete f[k]); Object.assign(f, privzetiFiltri(t)); ob(); };
+  if (p) p.onclick = () => { const t = f.tipi; Object.keys(f).forEach(k => delete f[k]); Object.assign(f, privzetiFiltri(t)); ob(); };
 }
 
 // ---------------- kartice in seznami ----------------
-function kartica(it) {
+function kartica(it, opt = {}) {
   const v = voznja(it);
   const zn = [];
+  if (opt.kat) zn.push(`<span class="zn kat" style="border-left:3px solid ${KAT_BARVE[it.tip] || (it.gora ? KAT_BARVE.Gora : '#888')}">${IKONE[it.tip] || ''} ${esc(it.tip)}</span>`);
   if (v !== null) zn.push(`<span class="zn">🚗 ${ura(v)}</span>`);
   if (it.hoja) zn.push(`<span class="zn">🥾 ${ura(it.hoja)}</span>`);
   if (it.kolo) zn.push(`<span class="zn">🚴 ${ura(it.kolo)}</span>`);
@@ -317,11 +342,11 @@ function kartica(it) {
     <div class="pod">${esc(pod)}</div><div class="znacke">${zn.join('')}</div></div>
     ${ob ? `<span class="obisk">✓ ${ob}</span>` : ''}</div>`;
 }
-function izrisiSeznam(el, arr) {
+function izrisiSeznam(el, arr, opt = {}) {
   let n = 0;
   const korak = 60;
   const dodaj = () => {
-    const del = arr.slice(n, n + korak).map(kartica).join('');
+    const del = arr.slice(n, n + korak).map(it => kartica(it, opt)).join('');
     n += korak;
     el.querySelector('.vec')?.remove();
     el.insertAdjacentHTML('beforeend', del);
@@ -340,7 +365,7 @@ const najdi = (tip, kljuc) => S.items.find(i => i.tip === tip && String(i.kljuc)
 
 // ---------------- zemljevid ----------------
 let karta = null;
-const KAT_BARVE = { 'Gora': '#c0392b', 'Hrib': '#e67e22', 'Kolesarjenje': '#2471a3', 'Pohodi': '#229954', 'Izleti': '#8e44ad',
+const KAT_BARVE = { 'Gora': '#c0392b', 'Hrib': '#e67e22', 'Kolesarjenje': '#2471a3', [LIST_POHODI]: '#229954', 'Pohodi': '#229954', 'Izleti': '#8e44ad',
   'Deževni dnevi': '#17a2b8', 'Ostalo': '#d4ac0d', 'Ferate': '#6d4c41', 'Potovanja': '#e84393' };
 const katIme = it => it.gora ? (it.kat || 'Hrib') : it.tip;
 const katBarva = it => KAT_BARVE[katIme(it)] || '#555';
@@ -459,26 +484,28 @@ function zSeznam(m) {
 function zRaziskuj(m, samoRez) {
   $('#naslov').textContent = 'Raziskuj';
   const st = S.razisk;
-  const imaPoti = S.poti.some(p => p.st.tip === st.f.tip);
+  const kat = izbraneKat(st.f);
+  const imaPoti = S.poti.some(p => kat.includes(p.st.tip));
   const poPoteh = imaPoti && st.nacin === 'poti';
-  const nabor = poPoteh ? S.poti.filter(p => p.st.tip === st.f.tip).map(potKotItem) : S.items;
+  const nabor = poPoteh ? S.poti.filter(p => kat.includes(p.st.tip)).map(potKotItem) : S.items;
   const arr = filtriraj(st.f, nabor);
   const enota = poPoteh ? ' poti' : ' zadetkov';
-  if (samoRez && $('#rez')) { $('#stevec').textContent = arr.length + enota; return prikaziRez(arr, st.pogled); }
-  const preklopPoti = imaPoti ? `<div class="preklop" data-nacin><button data-n="cilji" class="${poPoteh ? '' : 'akt'}">${st.f.tip === 'Kolesarjenje' ? 'Cilji' : 'Vrhovi'}</button><button data-n="poti" class="${poPoteh ? 'akt' : ''}">Poti</button></div>` : '';
+  const opt = { kat: kat.length > 1 };
+  if (samoRez && $('#rez')) { $('#stevec').textContent = arr.length + enota; return prikaziRez(arr, st.pogled, opt); }
+  const preklopPoti = imaPoti ? `<div class="preklop" data-nacin><button data-n="cilji" class="${poPoteh ? '' : 'akt'}">${enaKat(st.f) === LIST_GORE ? 'Vrhovi' : 'Cilji'}</button><button data-n="poti" class="${poPoteh ? 'akt' : ''}">Poti</button></div>` : '';
   m.innerHTML = filtriHtml(st.f, 'r') + `<div class="orodja">${preklopPoti}<span class="stevec" id="stevec">${arr.length}${enota}</span>${preklopPogled(st.pogled)}</div><div id="rez"></div>`;
   m.querySelectorAll('[data-nacin] button').forEach(b => b.onclick = () => { st.nacin = b.dataset.n; zRaziskuj(m); });
   poveziFiltre(m, st.f, 'r', (le) => zRaziskuj(m, le));
   m.querySelectorAll('[data-pogled] button').forEach(b => b.onclick = () => { st.pogled = b.dataset.p; zRaziskuj(m); });
-  prikaziRez(arr, st.pogled);
+  prikaziRez(arr, st.pogled, opt);
 }
-function prikaziRez(arr, pogled) {
+function prikaziRez(arr, pogled, opt) {
   const rez = $('#rez');
   if (pogled === 'karta') {
     if (!$('#karta')) rez.innerHTML = '<div class="zemljevid" id="karta"></div>' + legenda;
     rez.className = '';
     zemljevid($('#karta'), arr);
-  } else { rez.className = 'seznam'; izrisiSeznam(rez, arr); }
+  } else { rez.className = 'seznam'; izrisiSeznam(rez, arr, opt); }
 }
 
 function zVikend(m, samoRez) {
@@ -499,7 +526,7 @@ function zVikend(m, samoRez) {
     if (!izbor.length) { st.zadnji = []; izbor = kand; }
     const it = izbor[Math.floor(Math.random() * izbor.length)];
     st.zadnji.push(it.tip + it.kljuc);
-    $('#predlog').innerHTML = kartica(it) + `<div class="akcije"><button class="gumb svetel" id="drug">🎲 Drug predlog</button><button class="gumb" id="odpri">Odpri podrobnosti</button></div>`;
+    $('#predlog').innerHTML = kartica(it, { kat: izbraneKat(st.f).length > 1 }) + `<div class="akcije"><button class="gumb svetel" id="drug">🎲 Drug predlog</button><button class="gumb" id="odpri">Odpri podrobnosti</button></div>`;
     $('#predlog .kartica').onclick = () => odpriPodrobnosti(it.tip, it.kljuc);
     $('#odpri').onclick = () => odpriPodrobnosti(it.tip, it.kljuc);
     $('#drug').onclick = () => $('#predlagaj').click();
@@ -513,7 +540,6 @@ function odpriPodrobnosti(tip, kljuc, potKey) {
   if (!it) return;
   S.podrobno = it;
   S.izbranaPot = potKey || null;
-  S.vsePoti = false;
   pojdi('podrobno:' + tip + ':' + kljuc);
 }
 
@@ -672,51 +698,61 @@ async function miniKarta(it) {
   setTimeout(() => karta && karta.invalidateSize(), 60);
   await risiPoti(it);
 }
-/** Na zemljevid nariše izbrano pot (ali vse poti) – izhodišča in sledi GPX. */
-async function risiPoti(it) {
+/** Na zemljevid nariše vse poti cilja, vsako v svoji barvi; izbrana pot je poudarjena. */
+const barvaPoti = i => BARVE_POTI[i % BARVE_POTI.length];
+async function risiPoti(it, prilagodi = true) {
   if (!karta || !slojPoti) return;
+  const k = karta;
   slojPoti.clearLayers();
   const meje = it.lat !== null ? [[it.lat, it.lon]] : [];
-  const poti = it.poti || [];
-  let izbor;
-  if (S.vsePoti) izbor = poti;
-  else {
-    const p = poti.find(x => x.key === S.izbranaPot) || poti.find(x => x.glavna);
-    izbor = p ? [p] : [];
+  let poti = it.poti || [];
+  if (!poti.length) {
+    if (it.o['GPX (Drive)']) poti = [{ gpx: it.o['GPX (Drive)'], izhK: it.izh, izhodisce: it.o['Izhodišče (najkrajša pot)'] || '', ime: 'glavna pot', key: '_g' }];
+    else if (it.izh) poti = [{ izhK: it.izh, izhodisce: it.o['Izhodišče (najkrajša pot)'] || '', ime: 'glavna pot', key: '_g' }];
   }
-  const glavniGpx = !izbor.length && it.o['GPX (Drive)'] ? [{ gpx: it.o['GPX (Drive)'], izhK: it.izh, izhodisce: it.o['Izhodišče (najkrajša pot)'] || '', ime: 'glavna pot' }] : [];
-  if (!izbor.length && !glavniGpx.length && it.izh) izbor = [{ izhK: it.izh, izhodisce: it.o['Izhodišče (najkrajša pot)'] || '', ime: 'glavna pot' }];
-  const vse = izbor.length ? izbor : glavniGpx;
-  for (let i = 0; i < vse.length; i++) {
-    const p = vse[i], barvaP = BARVE_POTI[i % BARVE_POTI.length];
+  const izbr = S.izbranaPot;
+  const sledi = await Promise.all(poti.map(p => { const id = gpxId(p.gpx); return id ? naloziGpx(id).catch(() => null) : null; }));
+  if (k !== karta) return;   // med nalaganjem je bil odprt drug zaslon
+  slojPoti.clearLayers();
+  const izbraneMeje = [];
+  // najprej neizbrane, nato izbrano (da je na vrhu)
+  const vrstni = poti.map((p, i) => i).sort((a, b) => (poti[a].key === izbr) - (poti[b].key === izbr));
+  vrstni.forEach(i => {
+    const p = poti[i], c = barvaPoti(i), je = izbr && p.key === izbr, zatemni = izbr && !je;
+    const pts = sledi[i];
+    if (pts && pts.length) {
+      const l = L.polyline(pts, { color: c, weight: je ? 6 : zatemni ? 3 : 4, opacity: zatemni ? .45 : .95 }).addTo(slojPoti);
+      l.bindTooltip(esc(p.ime), { sticky: true });
+      l.on('click', () => izberiPot(it, p.key));
+      pts.forEach(x => meje.push(x)); if (je) pts.forEach(x => izbraneMeje.push(x));
+    }
     if (p.izhK) {
-      L.circleMarker(p.izhK, { radius: 7, color: '#fff', weight: 2, fillColor: S.vsePoti ? barvaP : BARVE.D, fillOpacity: 1 })
-        .addTo(slojPoti).bindPopup('Izhodišče: ' + esc(p.izhodisce) + '<br>' + esc(p.ime));
-      meje.push(p.izhK);
+      L.circleMarker(p.izhK, { radius: je ? 8 : 6, color: '#fff', weight: 2, fillColor: c, fillOpacity: zatemni ? .6 : 1 })
+        .addTo(slojPoti).bindPopup('Izhodišče: ' + esc(p.izhodisce) + '<br>' + esc(p.ime)).on('click', () => izberiPot(it, p.key));
+      meje.push(p.izhK); if (je) izbraneMeje.push(p.izhK);
     }
-    const id = gpxId(p.gpx);
-    if (id) {
-      try {
-        const pts = await naloziGpx(id);
-        if (pts.length && karta) { L.polyline(pts, { color: barvaP, weight: 4, opacity: .9 }).addTo(slojPoti); pts.forEach(x => meje.push(x)); }
-      } catch (e) { obvesti('GPX ni bilo mogoče naložiti'); }
-    }
-  }
-  if (karta && meje.length > 1) karta.fitBounds(meje, { padding: [25, 25], maxZoom: 14 });
+  });
+  if (!prilagodi) return;
+  const m = izbraneMeje.length > 1 ? izbraneMeje.concat(it.lat !== null ? [[it.lat, it.lon]] : []) : meje;
+  if (m.length > 1) karta.fitBounds(m, { padding: [25, 25], maxZoom: 14 });
+}
+function izberiPot(it, key) {
+  S.izbranaPot = S.izbranaPot === key ? null : key;
+  potiSekcija(it); risiPoti(it); posodobiNav(it);
 }
 
 function potiSekcija(it) {
   const el = $('#poti');
   const cas = p => p.hoja ? ura(p.hoja) + ' h' : p.kolo ? ura(p.kolo) + ' h' : '';
   const izbr = it.poti.find(p => p.key === S.izbranaPot);
-  el.innerHTML = `<div class="akcije" style="margin-top:0"><button class="gumb svetel mali" id="vsePoti">${S.vsePoti ? 'Pokaži samo izbrano' : 'Pokaži vse poti na zemljevidu'}</button></div>` +
+  const zGpx = it.poti.filter(p => p.gpx).length;
+  el.innerHTML = `<div class="namig-kat" style="margin:0 0 6px">${it.poti.length} ${it.poti.length === 1 ? 'pot' : it.poti.length === 2 ? 'poti' : 'poti'}${zGpx ? ', ' + zGpx + ' z GPX sledjo' : ''} · barve se ujemajo z zemljevidom · pritisni pot za podrobnosti</div>` +
     it.poti.map((p, i) => {
       const odprta = izbr && p.key === izbr.key;
-      const zn = [cas(p), p.dolzina ? String(p.dolzina).replace('.', ',') + ' km' : '', p.vzpon ? '↗ ' + p.vzpon + ' m' : ''].filter(Boolean).join(' · ');
-      let h = `<div class="pot" data-i="${i}" style="cursor:pointer${odprta ? ';background:#eef3f0;margin:0 -12px;padding:8px 12px' : ''}">
-        ${S.vsePoti ? `<i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${BARVE_POTI[i % BARVE_POTI.length]};margin-right:5px"></i>` : ''}
-        <b>${esc(p.ime)}</b>${p.glavna ? ' ⭐' : ''}${p.gpx ? ' 📍' : ''}${p.lastna ? ' <small>(lastna)</small>' : ''}${p.obiskana ? ' <small>✓</small>' : ''}
-        <br><small>${esc(zn)}${p.zaht ? ' · ' + esc(p.zaht) : ''}</small></div>`;
+      const zn = [cas(p) ? (p.kolo ? '🚴 ' : '🥾 ') + cas(p) : '', p.dolzina ? '↔ ' + String(p.dolzina).replace('.', ',') + ' km' : '', p.vzpon ? '↗ ' + p.vzpon + ' m' : '', p.ferata ? 'ferata ' + p.ferata : ''].filter(Boolean);
+      let h = `<div class="pot${odprta ? ' odprta' : ''}" data-i="${i}" style="border-left:5px solid ${barvaPoti(i)}">
+        <b>${esc(p.ime)}</b>${p.glavna ? ' ⭐' : ''}${p.lastna ? ' <small>(lastna)</small>' : ''}${p.obiskana ? ' <small>✓</small>' : ''}
+        <div class="znacke" style="margin-top:3px">${zn.map(z => `<span class="zn">${esc(z)}</span>`).join('')}${p.zaht ? `<span class="zn">${esc(p.zaht.replace(' označena pot', '').replace(' pot', ''))}</span>` : ''}${p.gpx ? '' : '<span class="zn" style="opacity:.7">brez GPX</span>'}</div></div>`;
       if (odprta) {
         const v = voznja(p);
         const d = [];
@@ -738,13 +774,10 @@ function potiSekcija(it) {
       }
       return h;
     }).join('');
-  el.querySelectorAll('.pot[data-i]').forEach(x => x.onclick = () => {
-    const p = it.poti[+x.dataset.i];
-    S.izbranaPot = S.izbranaPot === p.key ? null : p.key;
-    S.vsePoti = false;
-    potiSekcija(it); risiPoti(it); posodobiNav(it);
+  el.querySelectorAll('.pot[data-i]').forEach(x => x.onclick = e => {
+    if (e.target.closest('a, button')) return;
+    izberiPot(it, it.poti[+x.dataset.i].key);
   });
-  $('#vsePoti', el).onclick = () => { S.vsePoti = !S.vsePoti; potiSekcija(it); risiPoti(it); };
   el.querySelectorAll('[data-glavna]').forEach(b => b.onclick = async ev => {
     ev.stopPropagation();
     const p = it.poti[+b.dataset.glavna];
