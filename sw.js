@@ -1,5 +1,5 @@
 // Izleti – service worker: aplikacijo shrani za hiter zagon; podatki, vreme in zemljevidi gredo vedno na splet.
-const CACHE = 'izleti-v6';
+const CACHE = 'izleti-v7';
 const LUPINA = ['./', 'index.html', 'app.js', 'style.css', 'manifest.json', 'icon-192.png', 'icon-512.png',
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(LUPINA))); self.skipWaiting(); });

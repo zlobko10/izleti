@@ -10,6 +10,10 @@ const POTI_LISTI = {
   'Poti': { nadrejeni: 'Gore in hribi', kljuc: 'ID vrha', obiskano: 'Prehojena' },
   'Kolesarske poti': { nadrejeni: 'Kolesarjenje', kljuc: 'ID izleta', ime: 'Cilj', obiskano: 'Prevožena' },
 };
+const SLED_OSM = 'približna (OSM)';
+const SLED_LISTI = ['Poti', 'Ferate'];
+const minutBesedilo = t => { const h = String(t || '').match(/(\d+)\s*h/), m = String(t || '').match(/(\d+)\s*min/); return h || m ? (h ? +h[1] * 60 : 0) + (m ? +m[1] : 0) : null; };
+const gpxOpis = o => o['GPX dolžina (km)'] ? `${String(o['GPX dolžina (km)']).replace('.', ',')} km · ${ura(num(o['GPX čas']))} h · ↗ ${o['GPX vzpon (m)'] || '–'} m${o['GPX vir'] === SLED_OSM ? ' · približna (OSM)' : ''}` : '';
 const BARVE_POTI = ['#d62f2f', '#1f6fd1', '#2e9e5b', '#e67e22', '#8e44ad', '#17a2b8', '#c0392b', '#6d4c41'];
 
 const S = {
@@ -100,7 +104,7 @@ function pripravi() {
     (S.listi[tip].vrstice || []).forEach(o => {
       const gora = tip === LIST_GORE;
       const vrh = koord(o['Koordinate vrha'] || o['Koordinate']);
-      const izh = koord(o['Koordinate izhodišča']);
+      const izh = koord(o['Koordinate izhodišča']) || (tip === 'Ferate' ? koord(o['Kraj za izračun vožnje']) : null);
       const visina = num(o['Višina (m)']);
       const it = {
         tip, o, gora,
@@ -111,7 +115,7 @@ function pripravi() {
         visina,
         kat: visina !== null ? (visina >= 2000 ? 'Gora' : 'Hrib') : (o.Kategorija || ''),
         gorovje: o.Gorovje || '',
-        hoja: gora ? (num(o['Čas hoje (min)']) ?? num(o['Čas hoje']) ?? num(o['GPX čas'])) : num(o['Čas hoje']),
+        hoja: gora ? (num(o['Čas hoje (min)']) ?? num(o['Čas hoje']) ?? num(o['GPX čas'])) : (minutBesedilo(o['Čas poti']) ?? num(o['Čas hoje'])),
         dolzina: num(o['Dolžina poti (km)'] ?? o['Dolžina (km)'] ?? o['GPX dolžina (km)']),
         vzpon: num(o['Višinska razlika (m)'] ?? o['Vzpon (m)'] ?? o['GPX vzpon (m)']),
         kolo: num(o['Čas kolesarjenja']),
@@ -564,15 +568,21 @@ function zPodrobno(m, it) {
     dodaj('Ferata', v('Ferata'));
     dodaj('Oprema poletje', v('Oprema poletje'));
     dodaj('Oprema zima', v('Oprema zima'));
-    dodaj('GPX', o['GPX dolžina (km)'] ? `${String(o['GPX dolžina (km)']).replace('.', ',')} km · ${ura(num(o['GPX čas']))} h · ↗ ${o['GPX vzpon (m)'] || '–'} m` : '');
+    dodaj('GPX', gpxOpis(o));
     dodaj('Priljubljenost', o['Priljubljenost (%)'] ? o['Priljubljenost (%)'] + ' %' : '');
   } else {
     dodaj('Vrsta', [v('Vrsta'), v('Podvrsta')].filter(Boolean).join(' – '));
+    dodaj('Cilj', [v('Cilj'), o['Višina (m)'] ? '(' + o['Višina (m)'] + ' m)' : ''].filter(Boolean).join(' '));
+    dodaj('Država / gorovje', [v('Država'), v('Gorovje')].filter(Boolean).join(' · '));
+    dodaj('Izhodišče', v('Izhodišče'));
+    dodaj('Težavnost ferate', v('Težavnost'));
+    dodaj('Zahtevnost', v('Zahtevnost'));
     dodaj('Kraj', v('Kraj za izračun vožnje'));
     dodaj('Dolžina', it.dolzina ? String(it.dolzina).replace('.', ',') + ' km' : '');
     dodaj('Čas kolesarjenja', it.kolo ? ura(it.kolo) + ' h' : '');
     dodaj('Čas hoje', it.hoja ? ura(it.hoja) + ' h' : '');
     dodaj('Vzpon', it.vzpon ? it.vzpon + ' m' : '');
+    dodaj('GPX', gpxOpis(o));
   }
   dodaj('Vožnja iz Ajdovščine', it.vA !== null ? `${ura(it.vA)} h · ${o['km iz Ajdovščine'] ?? '–'} km` : '');
   dodaj('Vožnja iz Mosta na Soči', it.vM !== null ? `${ura(it.vM)} h · ${o['km iz Mosta na Soči'] ?? '–'} km` : '');
@@ -589,6 +599,7 @@ function zPodrobno(m, it) {
   if (o['hribi.net']) povez.push(`<a class="gumb svetel" target="_blank" rel="noopener" href="${esc(o['hribi.net'])}">hribi.net</a>`);
   if (o['Najkrajša pot']) povez.push(`<a class="gumb svetel" target="_blank" rel="noopener" href="${esc(o['Najkrajša pot'])}">Opis poti</a>`);
   if (o['GPX (Drive)']) povez.push(`<a class="gumb svetel" target="_blank" rel="noopener" href="${esc(o['GPX (Drive)'])}">GPX</a>`);
+  else if (SLED_LISTI.includes(it.tip)) povez.push(`<button class="gumb svetel" id="ustvariSled">🛰 Ustvari približno sled</button>`);
   if (o.Povezava) povez.push(`<a class="gumb svetel" target="_blank" rel="noopener" href="${esc(o.Povezava)}">Povezava</a>`);
 
   const opt = (arr, val) => arr.map(([a, b]) => `<option value="${a}"${String(val ?? '') === String(a) ? ' selected' : ''}>${b}</option>`).join('');
@@ -622,6 +633,16 @@ function zPodrobno(m, it) {
     $('#shrani').disabled = false; $('#shrani').textContent = 'Shrani';
   };
   $('#obisk').onclick = () => oknoObisk(it);
+  const us = $('#ustvariSled');
+  if (us) us.onclick = async () => {
+    us.disabled = true; us.textContent = 'Računam pot …';
+    try {
+      const r = await apiPost({ a: 'sled', list: it.tip, kljuc: it.kljuc });
+      Object.assign(it.o, r.polja || { 'GPX (Drive)': r.gpx, 'GPX vir': SLED_OSM });
+      shraniLokalno(); obvesti('Sled ustvarjena ✓');
+      zPodrobno(m, it);
+    } catch (e) { obvesti('Napaka: ' + e.message, 5000); us.disabled = false; us.textContent = '🛰 Ustvari približno sled'; }
+  };
 
   vreme(it);
   if ($('#mkarta')) miniKarta(it);
@@ -752,7 +773,7 @@ function potiSekcija(it) {
       const zn = [cas(p) ? (p.kolo ? '🚴 ' : '🥾 ') + cas(p) : '', p.dolzina ? '↔ ' + String(p.dolzina).replace('.', ',') + ' km' : '', p.vzpon ? '↗ ' + p.vzpon + ' m' : '', p.ferata ? 'ferata ' + p.ferata : ''].filter(Boolean);
       let h = `<div class="pot${odprta ? ' odprta' : ''}" data-i="${i}" style="border-left:5px solid ${barvaPoti(i)}">
         <b>${esc(p.ime)}</b>${p.glavna ? ' ⭐' : ''}${p.lastna ? ' <small>(lastna)</small>' : ''}${p.obiskana ? ' <small>✓</small>' : ''}
-        <div class="znacke" style="margin-top:3px">${zn.map(z => `<span class="zn">${esc(z)}</span>`).join('')}${p.zaht ? `<span class="zn">${esc(p.zaht.replace(' označena pot', '').replace(' pot', ''))}</span>` : ''}${p.gpx ? '' : '<span class="zn" style="opacity:.7">brez GPX</span>'}</div></div>`;
+        <div class="znacke" style="margin-top:3px">${zn.map(z => `<span class="zn">${esc(z)}</span>`).join('')}${p.zaht ? `<span class="zn">${esc(p.zaht.replace(' označena pot', '').replace(' pot', ''))}</span>` : ''}${p.gpx ? (p.o['GPX vir'] === SLED_OSM ? '<span class="zn" style="opacity:.7">približna sled</span>' : '') : '<span class="zn" style="opacity:.7">brez GPX</span>'}</div></div>`;
       if (odprta) {
         const v = voznja(p);
         const d = [];
@@ -763,13 +784,13 @@ function potiSekcija(it) {
         dd(p.kolo ? 'Vzpon' : 'Višinska razlika', p.vzpon ? p.vzpon + ' m' : '');
         dd('Zahtevnost', esc(p.zaht)); dd('Ferata', esc(p.ferata));
         dd('Oprema poletje', esc(p.o['Oprema poletje'] || '')); dd('Oprema zima', esc(p.o['Oprema zima'] || ''));
-        if (p.o['GPX dolžina (km)']) dd('GPX', `${String(p.o['GPX dolžina (km)']).replace('.', ',')} km · ${ura(num(p.o['GPX čas']))} h · ↗ ${p.o['GPX vzpon (m)'] || '–'} m`);
+        dd('GPX', gpxOpis(p.o));
         dd('Vožnja (' + IZVORI[S.izvor] + ')', v !== null ? ura(v) + ' h' : '');
         dd('Opomba', esc(p.o.Opomba || ''));
         h += `<div style="padding:4px 0 10px"><dl class="podatki">${d.join('')}</dl><div class="akcije">
           ${p.izhK ? `<a class="gumb mali" href="geo:${p.izhK[0]},${p.izhK[1]}?q=${p.izhK[0]},${p.izhK[1]}(${encodeURIComponent(p.izhodisce || p.ime)})">🧭 Do izhodišča</a>` : ''}
           ${p.url ? `<a class="gumb svetel mali" target="_blank" rel="noopener" href="${esc(p.url)}">Opis poti</a>` : ''}
-          ${p.gpx ? `<a class="gumb svetel mali" target="_blank" rel="noopener" href="${esc(p.gpx)}">GPX</a>` : ''}
+          ${p.gpx ? `<a class="gumb svetel mali" target="_blank" rel="noopener" href="${esc(p.gpx)}">GPX</a>` : SLED_LISTI.includes(p.list) ? `<button class="gumb svetel mali" data-sled="${i}">🛰 Ustvari približno sled</button>` : ''}
           ${p.glavna ? '' : `<button class="gumb svetel mali" data-glavna="${i}">⭐ Nastavi kot glavno pot</button>`}</div></div>`;
       }
       return h;
@@ -777,6 +798,18 @@ function potiSekcija(it) {
   el.querySelectorAll('.pot[data-i]').forEach(x => x.onclick = e => {
     if (e.target.closest('a, button')) return;
     izberiPot(it, it.poti[+x.dataset.i].key);
+  });
+  el.querySelectorAll('[data-sled]').forEach(b => b.onclick = async ev => {
+    ev.stopPropagation();
+    const p = it.poti[+b.dataset.sled];
+    b.disabled = true; b.textContent = 'Računam pot …';
+    try {
+      const r = await apiPost({ a: 'sled', list: p.list, pot: p.key });
+      Object.assign(p.o, r.polja || { 'GPX (Drive)': r.gpx, 'GPX vir': SLED_OSM });
+      p.gpx = r.gpx;
+      shraniLokalno(); obvesti('Sled ustvarjena ✓');
+      potiSekcija(it); risiPoti(it);
+    } catch (e) { obvesti('Napaka: ' + e.message, 5000); b.disabled = false; b.textContent = '🛰 Ustvari približno sled'; }
   });
   el.querySelectorAll('[data-glavna]').forEach(b => b.onclick = async ev => {
     ev.stopPropagation();
