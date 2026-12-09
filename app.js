@@ -11,7 +11,7 @@ const POTI_LISTI = {
   'Kolesarske poti': { nadrejeni: 'Kolesarjenje', kljuc: 'ID izleta', ime: 'Cilj', obiskano: 'Prevožena' },
 };
 const SLED_OSM = 'približna (OSM)';
-const SLED_LISTI = ['Poti', 'Ferate'];
+const SLED_LISTI = ['Poti'];
 const minutBesedilo = t => { const h = String(t || '').match(/(\d+)\s*h/), m = String(t || '').match(/(\d+)\s*min/); return h || m ? (h ? +h[1] * 60 : 0) + (m ? +m[1] : 0) : null; };
 const gpxOpis = o => o['GPX dolžina (km)'] ? `${String(o['GPX dolžina (km)']).replace('.', ',')} km · ${ura(num(o['GPX čas']))} h · ↗ ${o['GPX vzpon (m)'] || '–'} m${o['GPX vir'] === SLED_OSM ? ' · približna (OSM)' : ''}` : '';
 const BARVE_POTI = ['#d62f2f', '#1f6fd1', '#2e9e5b', '#e67e22', '#8e44ad', '#17a2b8', '#c0392b', '#6d4c41'];
@@ -138,7 +138,8 @@ function pripravi() {
   Object.entries(POTI_LISTI).forEach(([list, cfg]) => {
     (S.listi[list]?.vrstice || []).forEach(o => {
       const kl = String(o[cfg.kljuc] ?? '');
-      const st = (kl && poMap.get(cfg.nadrejeni + '|' + kl)) || (cfg.ime && o[cfg.ime] ? poImenu.get(cfg.nadrejeni + '|' + norm(o[cfg.ime])) : null);
+      const nad = cfg.nadrejeni === 'Gore in hribi' && /^F\d+$/.test(kl) ? 'Ferate' : cfg.nadrejeni;
+      const st = (kl && poMap.get(nad + '|' + kl)) || (cfg.ime && o[cfg.ime] ? poImenu.get(cfg.nadrejeni + '|' + norm(o[cfg.ime])) : null);
       const ko = koord(o['Koordinate izhodišča']);
       const p = {
         list, o, st,
