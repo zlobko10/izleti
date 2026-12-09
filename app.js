@@ -792,6 +792,7 @@ function potiSekcija(it) {
           ${p.izhK ? `<a class="gumb mali" href="geo:${p.izhK[0]},${p.izhK[1]}?q=${p.izhK[0]},${p.izhK[1]}(${encodeURIComponent(p.izhodisce || p.ime)})">🧭 Do izhodišča</a>` : ''}
           ${p.url ? `<a class="gumb svetel mali" target="_blank" rel="noopener" href="${esc(p.url)}">Opis poti</a>` : ''}
           ${p.gpx ? `<a class="gumb svetel mali" target="_blank" rel="noopener" href="${esc(p.gpx)}">GPX</a>` : SLED_LISTI.includes(p.list) ? `<button class="gumb svetel mali" data-sled="${i}">🛰 Ustvari približno sled</button>` : ''}
+          ${!p.gpx || p.o['GPX vir'] === SLED_OSM ? `<a class="gumb svetel mali" target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent('site:bergfex.si ' + it.ime + ' ' + (p.izhodisce || ''))}">🔎 Sled na bergfex</a>` : ''}
           ${p.glavna ? '' : `<button class="gumb svetel mali" data-glavna="${i}">⭐ Nastavi kot glavno pot</button>`}</div></div>`;
       }
       return h;
