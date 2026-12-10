@@ -28,7 +28,7 @@ const S = {
 };
 
 function privzetiFiltri(tipi) {
-  return { tipi: Array.isArray(tipi) ? [...tipi] : tipi ? [tipi] : [], q: '', status: 'ne-oba', seznam: '', voznja: '', kat: '', vrsta: '', podvrsta: '', gorovje: '', vmin: '', vmax: '',
+  return { tipi: Array.isArray(tipi) ? [...tipi] : tipi ? [tipi] : [], q: '', status: 'ne-oba', seznam: '', voznja: '', kat: '', vrsta: '', podvrsta: '', gorovje: '', drzava: '', regija: '', vmin: '', vmax: '',
     hoja: '', vzpon: '', zaht: '', spp: '', dolzina: '', kolo: '', razvrsti: 'voznja' };
 }
 
@@ -114,7 +114,7 @@ function pripravi() {
         izh,
         visina,
         kat: visina !== null ? (visina >= 2000 ? 'Gora' : 'Hrib') : (o.Kategorija || ''),
-        gorovje: o.Gorovje || '',
+        gorovje: o.Gorovje || '', drzava: String(o['Država'] || ''), regija: String(o.Regija || ''),
         hoja: gora ? (num(o['Čas hoje (min)']) ?? num(o['Čas hoje']) ?? num(o['GPX čas'])) : (minutBesedilo(o['Čas poti']) ?? num(o['Čas hoje'])),
         dolzina: num(o['Dolžina poti (km)'] ?? o['Dolžina (km)'] ?? o['GPX dolžina (km)']),
         vzpon: num(o['Višinska razlika (m)'] ?? o['Vzpon (m)'] ?? o['GPX vzpon (m)']),
@@ -209,7 +209,9 @@ function filtriraj(f, nabor) {
   let out = nabor.filter(it => {
     if (!kat.has(it.tip)) return false;
     if (gorskiFilter && !it.gora) return false;
-    if (q && !norm(it.ime + ' ' + it.gorovje + ' ' + it.opomba + (it.jePot ? ' ' + it.pot.izhodisce : '')).includes(q)) return false;
+    if (f.drzava && !String(it.drzava).split(/\s*,\s*/).includes(f.drzava)) return false;
+    if (f.regija && it.regija !== f.regija) return false;
+    if (q && !norm(it.ime + ' ' + it.gorovje + ' ' + it.regija + ' ' + it.drzava + ' ' + it.opomba + (it.jePot ? ' ' + it.pot.izhodisce : '')).includes(q)) return false;
     switch (f.status) {
       case 'ne-oba': if (it.D && it.S) return false; break;
       case 'nobeden': if (it.D || it.S) return false; break;
@@ -267,10 +269,15 @@ function filtriHtml(f, id) {
   let h = `<div class="zavihki ovij" data-f="${id}"><button class="zav${vse ? ' akt' : ''}" data-tip="">🌐 Vse</button>${tipi.map(t => { const a = !vse && f.tipi.includes(t); return `<button class="zav${a ? ' akt' : ''}" data-tip="${esc(t)}">${a && f.tipi.length > 1 ? '✓ ' : ''}${IKONE[t] || '•'} ${esc(t)}</button>`; }).join('')}</div>
   <div class="namig-kat">${vse ? 'Iščeš po vseh kategorijah.' : f.tipi.length > 1 ? 'Izbranih kategorij: ' + f.tipi.length + ' – pritisni še enkrat, da kategorijo odznačiš.' : 'Pritisni še katero kategorijo, da iščeš po več hkrati.'}</div>
   <details class="filtri"${S['odprti_' + id] ? ' open' : ''} data-f="${id}"><summary>Filtri</summary><div class="fmreza">
-   <label class="cela">Iskanje<input data-k="q" value="${esc(f.q)}" placeholder="ime, gorovje, opomba"></label>
+   <label class="cela">Iskanje<input data-k="q" value="${esc(f.q)}" placeholder="ime, gorovje, regija, opomba"></label>
    <label>Obiskano<select data-k="status">${opt([['', 'vse'], ['ne-oba', 'še nisva bila oba'], ['nobeden', 'ni bil nihče'], ['ne-D', 'Danjel še ni bil'], ['ne-S', 'Svetlana še ni bila'], ['bil-D', 'Danjel je že bil'], ['bil-S', 'Svetlana je že bila'], ['bil-oba', 'sva bila že oba']], f.status)}</select></label>
    <label>Na seznamu<select data-k="seznam">${opt([['', 'vse'], ['any', 'na kateremkoli'], ['Skupaj', 'Skupaj'], ['Danjel', 'Danjel'], ['Svetlana', 'Svetlana']], f.seznam)}</select></label>
    <label>Vožnja (${IZVORI[S.izvor]})<select data-k="voznja">${opt(ure, f.voznja)}</select></label>`;
+  const vIzbranih = S.items.filter(i => izbr.includes(i.tip));
+  const drzave = [...new Set(vIzbranih.flatMap(i => String(i.drzava).split(/\s*,\s*/)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'sl'));
+  const regije = [...new Set(vIzbranih.filter(i => i.regija && (!f.drzava || String(i.drzava).split(/\s*,\s*/).includes(f.drzava))).map(i => i.regija))].sort((a, b) => a.localeCompare(b, 'sl'));
+  if (drzave.length > 1) h += `<label>Država<select data-k="drzava">${opt([['', 'vse'], ...drzave.map(d => [d, d])], f.drzava)}</select></label>`;
+  if (regije.length) h += `<label>Regija<select data-k="regija">${opt([['', 'vse'], ...regije.map(d => [d, d])], f.regija)}</select></label>`;
   if (gora) h += `
    <label>Kategorija<select data-k="kat">${opt([['', 'vse'], ['Gora', 'Gora (≥ 2000 m)'], ['Hrib', 'Hrib (< 2000 m)']], f.kat)}</select></label>
    <label class="cela">Gorovje<select data-k="gorovje">${opt([['', 'vsa'], ...gorovja.map(g => [g, g])], f.gorovje)}</select></label>
@@ -304,7 +311,7 @@ function poveziFiltre(root, f, id, ob) {
     else tipi.push(t);
     const nov = privzetiFiltri(tipi);
     // splošni filtri ostanejo, posebni (gorovje, vrsta …) se ponastavijo
-    ['q', 'status', 'seznam', 'voznja', 'razvrsti', 'hoja', 'vzpon', 'dolzina', 'kolo', 'zaht'].forEach(k => nov[k] = f[k]);
+    ['q', 'status', 'seznam', 'voznja', 'razvrsti', 'hoja', 'vzpon', 'dolzina', 'kolo', 'zaht', 'drzava', 'regija'].forEach(k => nov[k] = f[k]);
     Object.keys(f).forEach(k => delete f[k]); Object.assign(f, nov); ob();
   });
   const det = root.querySelector(`details.filtri[data-f="${id}"]`);
@@ -330,7 +337,7 @@ function kartica(it, opt = {}) {
   if (it.zaht) zn.push(`<span class="zn">${esc(it.zaht.replace(' označena pot', '').replace(' pot', ''))}</span>`);
   if (it.spp) zn.push(`<span class="zn ${it.spp.toLowerCase()}">${esc(it.spp)}</span>`);
   if (it.prio) zn.push(`<span class="zn prio">P${it.prio}</span>`);
-  const pod = it.gora ? [it.visina ? it.visina + ' m' : '', it.gorovje].filter(Boolean).join(' · ') : ([it.podvrsta, it.opomba].filter(Boolean).join(' · ') || it.o['Kraj za izračun vožnje'] || '');
+  const pod = it.gora ? [it.visina ? it.visina + ' m' : '', it.gorovje].filter(Boolean).join(' · ') : ([it.podvrsta, it.regija || it.gorovje].filter(Boolean).join(' · ') || it.opomba || it.o['Kraj za izračun vožnje'] || '');
   const ob = it.D && it.S ? 'oba' : it.D ? 'Danjel' : it.S ? 'Svetlana' : '';
   if (it.jePot) {
     const p = it.pot;
@@ -574,7 +581,7 @@ function zPodrobno(m, it) {
   } else {
     dodaj('Vrsta', [v('Vrsta'), v('Podvrsta')].filter(Boolean).join(' – '));
     dodaj('Cilj', [v('Cilj'), o['Višina (m)'] ? '(' + o['Višina (m)'] + ' m)' : ''].filter(Boolean).join(' '));
-    dodaj('Država / gorovje', [v('Država'), v('Gorovje')].filter(Boolean).join(' · '));
+    dodaj('Država / regija', [v('Država'), v('Regija'), v('Gorovje')].filter(Boolean).join(' · '));
     dodaj('Izhodišče', v('Izhodišče'));
     dodaj('Težavnost ferate', v('Težavnost'));
     dodaj('Zahtevnost', v('Zahtevnost'));
@@ -606,7 +613,7 @@ function zPodrobno(m, it) {
   const opt = (arr, val) => arr.map(([a, b]) => `<option value="${a}"${String(val ?? '') === String(a) ? ' selected' : ''}>${b}</option>`).join('');
   m.innerHTML = `<div class="podrobno">
     <h2>${IKONE[it.tip] || ''} ${esc(it.ime)}</h2>
-    <div class="pod">${esc(it.gora ? [it.visina ? it.visina + ' m' : '', it.gorovje].filter(Boolean).join(' · ') : it.tip)}</div>
+    <div class="pod">${esc(it.gora ? [it.visina ? it.visina + ' m' : '', it.gorovje].filter(Boolean).join(' · ') : [it.tip, it.regija, it.drzava].filter(Boolean).join(' · '))}</div>
     <div class="vreme" id="vreme"><div style="grid-column:1/-1">Nalagam vremensko napoved …</div></div>
     ${(it.lat !== null || o['GPX (Drive)'] || (it.poti && it.poti.some(p => p.izhK))) ? '<div class="mini-zemljevid" id="mkarta"></div>' : ''}
     <div class="akcije">${povez.join('')}</div>
